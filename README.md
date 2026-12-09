@@ -23,4 +23,4 @@ Everything is a single `index.html` file with no build step. The API key is only
 
 - **Course:** Module Intelligences Artificielles
 - **Professor:** Pr. Mahdi ZHAR
-- **Students:** Adnane DOUIDI and Nahid HMIDI
+- **Groupe:** Adnane DOUIDI & Nahid HMIDI
