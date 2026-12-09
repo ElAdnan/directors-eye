@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Director's Eye</title>
+<meta name="claude:search" content="A film-style analyzer: upload stills from a movie and the page measures their colour palette, contrast, light level, symmetry and aspect ratio, then asks Claude to guess the director. It looks like a dark film-lab timing report with a contact sheet, palette strips and meters. Also works offline as a style-matching quiz against classic director profiles.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a projectionist's notebook, confident and quiet
+   IDEA: a film lab's colour-timing report for a reel of stills
+   PICTURE: a large film frame with sprockets and a thirds grid that is the drop zone
+   COLOUR and TYPE: screening-room dark / paper light, projector red accent; DM Serif Display + Inter
+   LAYOUT: frame first, contact sheet, then fingerprint and verdict side by side, stacking on phones */
+:root{color-scheme:light dark;--bg:light-dark(#f3efe8,#121010);--panel:light-dark(#fffdf9,#1c1817);--ink:light-dark(#171311,#f1ebe3);--mute:light-dark(#6b625b,#a69c93);--line:light-dark(#ddd5ca,#332c29);--red:light-dark(#c42c22,#ef4b3c);--film:light-dark(#1d1917,#060505)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"DM Serif Display",Georgia,serif;font-weight:400;line-height:1.05;text-wrap:balance;margin:0}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px);max-width:1240px;margin:auto}
+button{font:inherit;min-height:44px;border-radius:999px;padding:0 20px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button:focus-visible,label:focus-within{outline:3px solid var(--red);outline-offset:2px}
+button.go{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+button:disabled{opacity:.45;cursor:not-allowed}
+.small{font-size:13px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;flex-wrap:wrap;gap:12px 32px;align-items:end;justify-content:space-between;padding-bottom:20px}
+header h1{font-size:clamp(34px,5vw,52px)}
+header p{margin:6px 0 0;max-width:56ch;color:var(--mute)}
+.frame{position:relative;display:block;background:var(--film);border-radius:14px;padding:34px 0;cursor:pointer;box-shadow:0 18px 40px -24px #000}
+.frame input{position:absolute;opacity:0;width:1px;height:1px}
+.sprk{position:absolute;left:0;right:0;height:34px;background:radial-gradient(circle at 50% 50%,transparent 0) ;background-image:repeating-linear-gradient(90deg,transparent 0 14px,var(--bg) 14px 30px,transparent 30px 44px);background-size:44px 12px;background-repeat:repeat-x;background-position:0 11px;opacity:.85}
+.sprk.t{top:0}.sprk.b{bottom:0}
+.screen{position:relative;aspect-ratio:2.39/1;margin:0 18px;border-radius:4px;overflow:hidden;background:linear-gradient(135deg,#2a1d19,#0f1416 55%,#1d2a2a);display:grid;place-items:center;text-align:center;color:#f1ebe3}
+.screen svg{position:absolute;inset:0;width:100%;height:100%}
+.screen .msg{position:relative;padding:16px}
+.screen .msg b{display:block;font-family:"DM Serif Display",serif;font-weight:400;font-size:clamp(22px,3.4vw,36px)}
+.screen .msg span{font-size:14px;opacity:.75}
+.frame.drag .screen{outline:3px dashed var(--red);outline-offset:-10px}
+@media(max-width:600px){.screen{aspect-ratio:16/10}}
+</style>
+<style>
+.slate{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel);margin-bottom:24px}
+.slate div{padding:10px 16px;border-inline-start:1px solid var(--line)}
+.slate div:first-child{border:0}
+.slate small{display:block;font-size:13px;color:var(--mute)}
+.slate b{font-weight:600}
+@media(max-width:760px){.slate{grid-template-columns:repeat(2,minmax(0,1fr))}.slate div:nth-child(3){border-inline-start:0}.slate div:nth-child(n+3){border-top:1px solid var(--line)}}
+@media(max-width:380px){.slate{grid-template-columns:minmax(0,1fr)}.slate div{border-inline-start:0;border-top:1px solid var(--line)}.slate div:first-child{border-top:0}}
+</style>
+<div class="band" style="padding-bottom:0">
+  <div class="slate" aria-label="Project credits">
+    <div><small>Course</small><b>Module Intelligences Artificielles</b></div>
+    <div><small>Professor</small><b>Pr. Mahdi ZHAR</b></div>
+    <div><small>Student</small><b>Adnane DOUIDI</b></div>
+    <div><small>Classmate</small><b>Nahid HMIDI</b></div>
+  </div>
+</div>
+<div class="band" style="padding-top:0">
+  <header>
+    <div>
+      <h1>Whose eye shot this frame?</h1>
+      <p>Drop in a few stills from one film. The page reads their colour, light and framing, then Claude names the director it sees behind them.</p>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button id="reset" type="button">Clear reel</button>
+      <button id="go" class="go" type="button" disabled>Identify director</button>
+    </div>
+  </header>
+  <label class="frame" id="drop">
+    <input id="file" type="file" accept="image/*" multiple>
+    <div class="sprk t"></div><div class="sprk b"></div>
+    <div class="screen">
+      <svg viewBox="0 0 239 100" preserveAspectRatio="none" aria-hidden="true">
+        <defs><radialGradient id="beam" cx=".5" cy=".42" r=".6"><stop offset="0" stop-color="#ffe9c8" stop-opacity=".28"/><stop offset="1" stop-color="#ffe9c8" stop-opacity="0"/></radialGradient></defs>
+        <rect width="239" height="100" fill="url(#beam)"/>
+        <g stroke="#fff" stroke-opacity=".18" stroke-width=".4" vector-effect="non-scaling-stroke">
+          <line x1="79.7" y1="0" x2="79.7" y2="100"/><line x1="159.3" y1="0" x2="159.3" y2="100"/>
+          <line x1="0" y1="33.3" x2="239" y2="33.3"/><line x1="0" y1="66.7" x2="239" y2="66.7"/>
+        </g>
+        <g fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.2" vector-effect="non-scaling-stroke">
+          <path d="M8 18V8h14M231 18V8h-14M8 82v10h14M231 82v10h-14"/>
+        </g>
+      </svg>
+      <div class="msg"><b>Drop film stills here</b><span>or tap to choose · 1 to 8 images from the same film · JPG, PNG, WebP</span></div>
+    </div>
+  </label>
+</div>
+
+<style>
+.sheet{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px}
+.sheet:empty{display:none}
+.still{flex:none;width:min(240px,62vw);scroll-snap-align:start;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.still img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#000}
+.still .pal{display:flex;height:12px}.still .pal i{flex:1}
+.still .row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 6px 6px 10px;font-size:13px;color:var(--mute)}
+.still .row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.still button{min-height:36px;padding:0 12px;font-size:13px}
+</style>
+<div class="band" style="padding-top:0">
+  <div class="sheet" id="sheet" aria-label="Contact sheet"></div>
+</div>
+
+<style>
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:20px;align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:clamp(18px,3vw,28px)}
+.card h2{font-size:28px;margin-bottom:14px}
+.palette{display:flex;height:72px;border-radius:8px;overflow:hidden;margin-bottom:6px}
+.palette div{position:relative}
+.palette div span{position:absolute;bottom:4px;left:6px;font-size:13px;color:#fff;text-shadow:0 1px 2px #000a;white-space:nowrap}
+.meter{display:grid;grid-template-columns:8.5em minmax(0,1fr) 5.5em;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line);font-size:15px}
+.meter .bar{height:8px;border-radius:9px;background:var(--line);overflow:hidden}
+.meter .bar i{display:block;height:100%;background:var(--red);border-radius:9px;transition:width .6s}
+.meter b{font-weight:500;text-align:right;white-space:nowrap}
+.empty{color:var(--mute);margin:0}
+</style>
+<style>
+.verdict .who{font-size:clamp(38px,6vw,56px);margin:4px 0 6px}
+.verdict .film{color:var(--mute);margin:0 0 16px}
+.reads{display:grid;gap:10px;margin:16px 0}
+.reads p{margin:0}.reads strong{display:block;font-size:13px;color:var(--mute);font-weight:500}
+.alt{display:grid;grid-template-columns:minmax(0,1fr) 3.5em;gap:4px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.alt .n{font-weight:600}.alt .p{text-align:right;font-weight:600;color:var(--red)}
+.alt .w{grid-column:1/-1;font-size:15px;color:var(--mute)}
+.alt .bar{grid-column:1/-1;height:6px;border-radius:9px;background:var(--line);overflow:hidden}.alt .bar i{display:block;height:100%;background:var(--red)}
+.status{display:flex;gap:10px;align-items:center;color:var(--mute)}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--red);animation:pulse 1s infinite alternate}
+@keyframes pulse{to{opacity:.2}}
+.tag{display:inline-block;font-size:13px;border:1px solid var(--line);border-radius:999px;padding:2px 10px;color:var(--mute)}
+</style>
+<div class="band grid" style="padding-top:0">
+  <section class="card">
+    <h2>Visual fingerprint</h2>
+    <div id="print"><p class="empty">Add stills to see the reel's palette, light and framing measured here.</p></div>
+  </section>
+  <section class="card verdict" id="verdict">
+    <h2>The verdict</h2>
+    <p class="empty">Once the reel is loaded, press <b>Identify director</b>. Claude looks at the frames themselves; the measurements on the left are sent along as evidence.</p>
+  </section>
+</div>
+
+<style>
+details.key{margin:0 0 16px}details.key summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--mute)}
+details.key input{font:16px Inter,sans-serif;width:min(100%,460px);min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+</style>
+<div class="band" style="padding-top:0;padding-bottom:0">
+  <details class="key"><summary>AI mode: add an Anthropic API key (needed when the page is opened outside Claude)</summary>
+    <input id="apikey" type="password" autocomplete="off" placeholder="sk-ant-…" aria-label="Anthropic API key">
+    <p class="small">The key stays in this browser tab only and is sent directly to Anthropic. Without a key, the page uses its built-in style matcher.</p>
+  </details>
+</div>
+
+<div class="band small" style="padding-top:0">Measurements run in your browser. Images are only sent to Claude when you press Identify. Guesses are best with 3 to 6 varied stills; very famous frames may be recognised outright.</div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const hex=c=>'#'+c.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
+const reel=[];let sampleFn=null,busy=false;
+
+// Offline style profiles: lum, contrast, chroma, warmth(R-B), symmetry, aspect
+const PROFILES=[
+ ['Wes Anderson',.55,.2,.28,.12,.85,1.85,'Pastel, saturated palettes and dead-centre symmetry'],
+ ['Stanley Kubrick',.45,.24,.16,.04,.82,1.66,'One-point perspective, cold precision, practical light'],
+ ['David Fincher',.28,.18,.09,.04,.55,2.39,'Low-key, desaturated green-yellow, controlled darkness'],
+ ['Wong Kar-wai',.33,.27,.32,.12,.4,1.85,'Saturated reds and greens, step-printed neon, off-centre frames'],
+ ['Denis Villeneuve',.36,.22,.08,.0,.65,2.39,'Monochrome fields, vast negative space, brutalist scale'],
+ ['Christopher Nolan',.36,.25,.14,-.04,.58,2.2,'Cool teal against warm skin, large-format clarity'],
+ ['Quentin Tarantino',.45,.25,.25,.12,.5,2.39,'Warm saturated film stock, wide anamorphic frames'],
+ ['Nicolas Winding Refn',.22,.24,.34,-.02,.68,2.39,'Neon magenta and blue, deep shadows, static symmetry'],
+ ['Sofia Coppola',.6,.15,.14,.08,.5,1.85,'Soft natural light, airy pastels, quiet framing'],
+ ['Ingmar Bergman',.45,.26,.02,0,.55,1.37,'Black-and-white faces in hard, sculpted light'],
+ ['David Lynch',.3,.3,.22,.1,.55,2.39,'Deep blacks with red accents, uncanny pools of light'],
+ ['Terrence Malick',.55,.2,.18,.1,.4,2.39,'Golden-hour natural light, wide lenses, drifting frames'],
+ ['Steven Spielberg',.42,.24,.18,.06,.55,2.39,'Blown-out backlight, haze and shafts of light'],
+ ['Andrei Tarkovsky',.38,.18,.1,.06,.55,1.66,'Muted sepia and green, water, long contemplative frames']
+];
+
+async function analyze(file){
+  const bmp=await createImageBitmap(file);
+  const big=document.createElement('canvas');const sc=Math.min(1,1280/bmp.width);
+  big.width=Math.round(bmp.width*sc);big.height=Math.round(bmp.height*sc);
+  big.getContext('2d').drawImage(bmp,0,0,big.width,big.height);
+  const blob=await new Promise(r=>big.toBlob(r,'image/jpeg',.85));
+  const w=200,h=Math.max(20,Math.round(bmp.height*200/bmp.width));
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(bmp,0,0,w,h);
+  const d=x.getImageData(0,0,w,h).data;const L=new Float32Array(w*h);
+  for(let i=0;i<w*h;i++)L[i]=(.2126*d[i*4]+.7152*d[i*4+1]+.0722*d[i*4+2])/255;
+  const rowL=y=>{let s=0;for(let i=0;i<w;i++)s+=L[y*w+i];return s/w};
+  let top=0,bot=0;while(top<h/3&&rowL(top)<.06)top++;while(bot<h/3&&rowL(h-1-bot)<.06)bot++;
+  const hh=h-top-bot;const ratio=bmp.width/(bmp.height*hh/h);
+  let n=0,sl=0,sq=0,ch=0,wm=0,dark=0,sd=0,sn=0;const B=new Map();
+  for(let y=top;y<h-bot;y++)for(let i=0;i<w;i++){
+    const k=(y*w+i)*4,r=d[k]/255,g=d[k+1]/255,b=d[k+2]/255,l=L[y*w+i];
+    n++;sl+=l;sq+=l*l;ch+=Math.max(r,g,b)-Math.min(r,g,b);wm+=r-b;if(l<.15)dark++;
+    if(i<w/2){sd+=Math.abs(l-L[y*w+(w-1-i)]);sn++}
+    const key=(d[k]>>5)<<6|(d[k+1]>>5)<<3|d[k+2]>>5;const e=B.get(key)||[0,0,0,0];
+    e[0]+=d[k];e[1]+=d[k+1];e[2]+=d[k+2];e[3]++;B.set(key,e);
+  }
+  const lum=sl/n;
+  return {name:file.name,url:URL.createObjectURL(blob),blob,buckets:B,n,
+    f:{lum,con:Math.sqrt(Math.max(0,sq/n-lum*lum)),sat:ch/n,warm:wm/n,dark:dark/n,sym:clamp(1-(sd/sn)*4,0,1),ratio}};
+}
+
+function palette(items){
+  const all=new Map();let tot=0;
+  for(const it of items)for(const[k,e]of it.buckets){const a=all.get(k)||[0,0,0,0];for(let j=0;j<4;j++)a[j]+=e[j];all.set(k,a);tot+=e[3]}
+  return [...all.values()].sort((a,b)=>b[3]-a[3]).slice(0,6).map(e=>({c:[e[0]/e[3],e[1]/e[3],e[2]/e[3]],p:e[3]/tot}));
+}
+const avg=()=>{const k=Object.keys(reel[0].f),o={};for(const x of k)o[x]=reel.reduce((s,r)=>s+r.f[x],0)/reel.length;return o};
+const ratioName=r=>r>2.2?'2.39:1 scope':r>2?'2:1 Univisium':r>1.8?'1.85:1 flat':r>1.7?'16:9':r>1.55?'1.66:1':r>1.25?'1.37:1 Academy':'Square-ish';
+
+function renderSheet(){
+  $('#sheet').innerHTML=reel.map((r,i)=>{const p=palette([r]);return `<figure class="still" style="margin:0"><img src="${r.url}" alt="Still ${i+1}"><div class="pal">${p.map(s=>`<i style="background:${hex(s.c)};flex:${s.p}"></i>`).join('')}</div><div class="row"><span>${esc(r.name)}</span><button type="button" data-rm="${i}" aria-label="Remove still ${i+1}">Remove</button></div></figure>`}).join('');
+  $('#go').disabled=!reel.length||busy;
+  if(!reel.length){$('#print').innerHTML='<p class="empty">Add stills to see the reel\'s palette, light and framing measured here.</p>';return}
+  const f=avg(),p=palette(reel),tp=p.reduce((s,x)=>s+x.p,0);
+  const m=(lab,pct,val)=>`<div class="meter"><span>${lab}</span><div class="bar"><i style="width:${clamp(pct,2,100).toFixed(0)}%"></i></div><b>${val}</b></div>`;
+  const warmTxt=f.warm>.06?'Warm':f.warm<-.03?'Cool':'Neutral';
+  $('#print').innerHTML=`<div class="palette">${p.map(s=>`<div style="background:${hex(s.c)};flex:${s.p/tp}"><span>${hex(s.c)}</span></div>`).join('')}</div>
+  <p class="small" style="margin:0 0 12px">Dominant colours across ${reel.length} still${reel.length>1?'s':''}, widths by screen share</p>
+  ${m('Brightness',f.lum*100,(f.lum*100).toFixed(0)+'%')}
+  ${m('Contrast',f.con/.35*100,f.con>.26?'Hard':f.con>.18?'Medium':'Soft')}
+  ${m('Saturation',f.sat/.4*100,f.sat<.04?'Mono':f.sat>.25?'Vivid':f.sat>.12?'Natural':'Muted')}
+  ${m('Colour temp',(f.warm+.2)/.4*100,warmTxt)}
+  ${m('Shadow area',f.dark*100,(f.dark*100).toFixed(0)+'%')}
+  ${m('Symmetry',f.sym*100,(f.sym*100).toFixed(0)+'%')}
+  <div class="meter"><span>Aspect ratio</span><span>${ratioName(f.ratio)}</span><b>${f.ratio.toFixed(2)}:1</b></div>`;
+}
+
+function localMatch(f){
+  const s=PROFILES.map(p=>{const d=[(f.lum-p[1])/.15,(f.con-p[2])/.08,(f.sat-p[3])/.07,(f.warm-p[4])/.08,(f.sym-p[5])/.18,(Math.min(f.ratio,2.6)-p[6])/.45];
+    return {director:p[0],why:p[7],s:Math.exp(-d.reduce((a,v)=>a+v*v,0)/6)}}).sort((a,b)=>b.s-a.s).slice(0,3);
+  const t=s.reduce((a,x)=>a+x.s,0)||1;return s.map(x=>({...x,confidence:Math.round(x.s/t*100)}));
+}
+
+function showVerdict(r,source){
+  const c=r.candidates||[];if(!c.length)throw new Error('no candidates');
+  const v=$('#verdict');
+  v.innerHTML=`<h2>The verdict</h2><span class="tag">${esc(source)}</span>
+  <div class="big who">${esc(c[0].director)}</div>
+  <p class="film">${r.film_guess?'Looks like: '+esc(r.film_guess):'Film not identified, judged on style alone'}</p>
+  ${(r.colour||r.framing||r.light)?`<div class="reads">${r.colour?`<p><strong>Colour</strong>${esc(r.colour)}</p>`:''}${r.framing?`<p><strong>Framing</strong>${esc(r.framing)}</p>`:''}${r.light?`<p><strong>Light</strong>${esc(r.light)}</p>`:''}</div>`:''}
+  ${c.slice(0,3).map(x=>{const p=clamp(+x.confidence||0,0,100);return `<div class="alt"><span class="n">${esc(x.director)}</span><span class="p">${p.toFixed(0)}%</span><div class="bar"><i style="width:${p}%"></i></div><span class="w">${esc(x.why)}</span></div>`}).join('')}`;
+}
+
+const b64=blob=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(blob)});
+async function callApi(key,prompt){
+  const imgs=await Promise.all(reel.slice(0,8).map(async r=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:await b64(r.blob)}})));
+  const res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+    body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:1200,messages:[{role:'user',content:[...imgs,{type:'text',text:prompt}]}]})});
+  if(!res.ok)throw {code:res.status===429?'rate_limited':'api'};
+  const j=await res.json();return {text:(j.content||[]).map(c=>c.text||'').join('')};
+}
+async function identify(){
+  if(!reel.length||busy)return;busy=true;$('#go').disabled=true;
+  const f=avg(),pal=palette(reel).map(s=>hex(s.c)).join(', ');const v=$('#verdict');
+  const status=t=>{v.innerHTML=`<h2>The verdict</h2><div class="status"><span class="dot"></span><span>${esc(t)}</span></div>`};
+  status('Projecting the reel for Claude…');
+  try{
+    const key=$('#apikey').value.trim();
+    if(!sampleFn&&!key)throw {code:'none'};
+    const lim=sampleFn?await sampleFn.limits().catch(()=>({})):{images:true};
+    const prompt=`You are an expert film historian and cinematographer. The attached ${reel.length} still(s) come from one film. Identify the most likely DIRECTOR from visual style: colour palette and grading, framing and composition, lens choice, lighting (key, contrast, practicals, time of day), production design. If you recognise the actual film, name it.
+Measured on the frames: brightness ${(f.lum*100).toFixed(0)}%, luma contrast ${f.con.toFixed(2)}, mean chroma ${f.sat.toFixed(2)}, warmth (R-B) ${f.warm.toFixed(3)}, shadow area ${(f.dark*100).toFixed(0)}%, left-right symmetry ${(f.sym*100).toFixed(0)}%, aspect ratio ${f.ratio.toFixed(2)}:1, dominant colours ${pal}.
+${lim&&lim.images?'':'(Images could not be attached; judge from the measurements only and keep confidence modest.)'}
+Reply with ONLY JSON, no prose: {"film_guess": string or null, "candidates":[{"director":string,"confidence":integer 0-100,"why":"one concrete sentence about what in these frames points to them"}] (exactly 3, best first), "colour":"one sentence", "framing":"one sentence", "light":"one sentence"}`;
+    const opts={modelTier:'default',onText:({text})=>{if(text&&text!=='Thinking...')status('Claude is studying the frames…')}};
+    if(lim&&lim.images)opts.images=reel.slice(0,8).map(r=>r.blob);
+    const res=sampleFn?await sampleFn(prompt,opts):await callApi(key,prompt);
+    const m=(res.text||'').match(/\{[\s\S]*\}/);if(!m)throw new Error('bad reply');
+    showVerdict(JSON.parse(m[0]),'Claude AI · looked at the frames');
+  }catch(e){
+    const r=localMatch(f);
+    showVerdict({candidates:r,film_guess:null},e&&e.code==='rate_limited'?'Style match · AI busy, try again shortly':e&&e.code==='api'?'Style match · API key rejected or AI unreachable':'Style match · measurements only');
+  }finally{busy=false;$('#go').disabled=!reel.length}
+}
+
+async function add(files){
+  const list=[...files].filter(f=>f.type.startsWith('image/')).slice(0,8-reel.length);
+  for(const f of list){try{reel.push(await analyze(f))}catch(e){}}
+  renderSheet();
+}
+$('#file').addEventListener('change',e=>{add(e.target.files);e.target.value=''});
+const dz=$('#drop');
+['dragenter','dragover'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.add('drag')}));
+['dragleave','drop'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.remove('drag')}));
+dz.addEventListener('drop',e=>add(e.dataTransfer.files));
+$('#sheet').addEventListener('click',e=>{const b=e.target.closest('[data-rm]');if(!b)return;const r=reel.splice(+b.dataset.rm,1)[0];URL.revokeObjectURL(r.url);renderSheet()});
+$('#reset').addEventListener('click',()=>{reel.splice(0).forEach(r=>URL.revokeObjectURL(r.url));renderSheet();$('#verdict').innerHTML='<h2>The verdict</h2><p class="empty">Load a reel, then press <b>Identify director</b>.</p>'});
+$('#go').addEventListener('click',identify);
+if(window.claude&&claude.use)claude.use('sample').then(s=>{sampleFn=s}).catch(()=>{});
+}
+</script>
+</body>
+</html>
