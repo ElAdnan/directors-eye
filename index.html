@@ -149,9 +149,13 @@ details.key{margin:0 0 16px}details.key summary{cursor:pointer;min-height:44px;d
 details.key input{font:16px Inter,sans-serif;width:min(100%,460px);min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
 </style>
 <div class="band" style="padding-top:0;padding-bottom:0">
-  <details class="key"><summary>AI mode: add an Anthropic API key (needed when the page is opened outside Claude)</summary>
-    <input id="apikey" type="password" autocomplete="off" placeholder="sk-ant-…" aria-label="Anthropic API key">
-    <p class="small">The key stays in this browser tab only and is sent directly to Anthropic. Without a key, the page uses its built-in style matcher.</p>
+  <details class="key" id="keybox"><summary><span id="mode" class="tag">Basic mode · style match only</span>&nbsp; Turn on AI mode</summary>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+      <input id="apikey" type="password" autocomplete="off" placeholder="Paste your Anthropic API key (sk-ant-…)" aria-label="Anthropic API key">
+      <button id="savekey" type="button">Save on this device</button>
+      <button id="forget" type="button">Forget key</button>
+    </div>
+    <p class="small">AI mode lets Claude look at the frames, recognise the film and explain its choice. The key is kept only in this browser, never in the page's code, and is sent only to Anthropic. Get one at <a href="https://console.anthropic.com/settings/keys" style="color:var(--red)">console.anthropic.com</a>.</p>
   </details>
 </div>
 
@@ -257,7 +261,7 @@ async function callApi(key,prompt){
   const imgs=await Promise.all(reel.slice(0,8).map(async r=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:await b64(r.blob)}})));
   const res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
     body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:1200,messages:[{role:'user',content:[...imgs,{type:'text',text:prompt}]}]})});
-  if(!res.ok)throw {code:res.status===429?'rate_limited':'api'};
+  if(!res.ok){let msg='';try{msg=(await res.json()).error.message}catch(e){}throw {code:res.status===429?'rate_limited':'api',msg}}
   const j=await res.json();return {text:(j.content||[]).map(c=>c.text||'').join('')};
 }
 async function identify(){
@@ -280,7 +284,7 @@ Reply with ONLY JSON, no prose: {"film_guess": string or null, "candidates":[{"d
     showVerdict(JSON.parse(m[0]),'Claude AI · looked at the frames');
   }catch(e){
     const r=localMatch(f);
-    showVerdict({candidates:r,film_guess:null},e&&e.code==='rate_limited'?'Style match · AI busy, try again shortly':e&&e.code==='api'?'Style match · API key rejected or AI unreachable':'Style match · measurements only');
+    showVerdict({candidates:r,film_guess:null},e&&e.code==='rate_limited'?'Style match · AI busy, try again shortly':e&&e.code==='api'?'Style match · AI error: '+(e.msg||'key rejected or unreachable'):'Style match · measurements only');
   }finally{busy=false;$('#go').disabled=!reel.length}
 }
 
@@ -297,7 +301,17 @@ dz.addEventListener('drop',e=>add(e.dataTransfer.files));
 $('#sheet').addEventListener('click',e=>{const b=e.target.closest('[data-rm]');if(!b)return;const r=reel.splice(+b.dataset.rm,1)[0];URL.revokeObjectURL(r.url);renderSheet()});
 $('#reset').addEventListener('click',()=>{reel.splice(0).forEach(r=>URL.revokeObjectURL(r.url));renderSheet();$('#verdict').innerHTML='<h2>The verdict</h2><p class="empty">Load a reel, then press <b>Identify director</b>.</p>'});
 $('#go').addEventListener('click',identify);
-if(window.claude&&claude.use)claude.use('sample').then(s=>{sampleFn=s}).catch(()=>{});
+const K='directors-eye-key';
+const setMode=()=>{const on=!!sampleFn||!!$('#apikey').value.trim();const m=$('#mode');
+  m.textContent=sampleFn?'AI mode · Claude':on?'AI mode · on':'Basic mode · style match only';
+  m.style.borderColor=on?'var(--red)':'';m.style.color=on?'var(--red)':'';
+  $('#keybox').style.display=sampleFn?'none':''};
+try{const s=localStorage.getItem(K);if(s)$('#apikey').value=s}catch(e){}
+$('#apikey').addEventListener('input',setMode);
+$('#savekey').addEventListener('click',()=>{try{localStorage.setItem(K,$('#apikey').value.trim());$('#savekey').textContent='Saved'}catch(e){$('#savekey').textContent='Could not save'}setMode()});
+$('#forget').addEventListener('click',()=>{try{localStorage.removeItem(K)}catch(e){}$('#apikey').value='';$('#savekey').textContent='Save on this device';setMode()});
+setMode();
+if(window.claude&&claude.use)claude.use('sample').then(s=>{sampleFn=s;setMode()}).catch(()=>{});
 }
 </script>
 </body>
